@@ -19,26 +19,61 @@ A real-time CPU monitoring desktop application built with PyQt6 and pyqtgraph. I
 ## Requirements
 
 - Python 3.10+
+- Linux desktop session (X11 or Wayland)
 - Linux (reads per-core frequencies from `/sys/devices/system/cpu/`)
+- Qt runtime libraries for Linux GUI apps (installer can bootstrap these)
 
 ## Installation
 
+### Recommended (fresh Linux install)
+
 ```bash
 git clone <repo-url>
-cd cpu_usage
-pip install -r requirements.txt
+cd cpu_monitor
+./install.sh --with-system-deps
+```
+
+This installs the OS-level packages that are commonly missing on a fresh
+system — most importantly the `python3.X-venv`/`ensurepip` package and the
+Qt/xcb runtime libraries — then creates `.venv`, installs the Python
+dependencies, and registers an app launcher. The versioned venv package is
+resolved automatically from the active `python3`, so this keeps working as the
+distro's default Python moves forward (e.g. Python 3.14 on Ubuntu 26.04).
+
+### Already have the OS packages
+
+```bash
+./install.sh
+```
+
+If your Python can't build a working virtual environment (no `ensurepip`), the
+script stops with the exact command to fix it instead of failing later with a
+cryptic `No module named pip`.
+
+### Manual setup (no script)
+
+```bash
+# Debian/Ubuntu: the venv package must match your python3 version.
+sudo apt-get install -y python3-venv "python$(python3 -c 'import sys;print(f"{sys.version_info.major}.{sys.version_info.minor}")')-venv" python3-pip
+sudo apt-get install -y libxcb-cursor0 libxkbcommon-x11-0 libgl1 libegl1 libdbus-1-3 libfontconfig1
+
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python cpu_monitor.py
 ```
 
 ## Usage
 
 ```bash
-python cpu_util.py
+python cpu_monitor.py
 ```
 
 The window opens at 1100×700 and updates every 500 ms by default. Tunable constants live in [helpers.py](helpers.py):
 
 | Constant   | Default | Description                        |
-|------------|---------|------------------------------------|
+| ---------- | ------- | ---------------------------------- |
 | `HISTORY`  | 100     | Number of samples visible on chart |
 | `INTERVAL` | 500     | Milliseconds between updates       |
 
@@ -60,10 +95,23 @@ After the stress run completes the learned maximum is saved to `~/.local/share/c
 ## Project Structure
 
 ```
-cpu_util.py   — Application entry point and main window
+cpu_monitor.py   — Application entry point and main window
 helpers.py    — Configuration constants and system data collection
 panels.py     — BasePanel class and CpuThroughputPanel implementation
 ```
+
+## Linux Compatibility Notes
+
+- `requirements.txt` uses lower-bound version ranges (not pins) so pip can pick
+  wheels built for your interpreter. This is what lets the same file work on
+  Python 3.12 (Ubuntu 24.04) through Python 3.14 (Ubuntu 26.04).
+- **`No module named pip` / venv has no pip:** your `python3` is missing the
+  `ensurepip`/venv support package. On Debian/Ubuntu the package is versioned
+  (`python3.14-venv` for Python 3.14, etc.) and is *not* installed by default on
+  fresh systems. Run `./install.sh --with-system-deps`, or install
+  `python3-venv` plus the versioned `python3.X-venv`.
+- If you see a Qt startup error mentioning `xcb`, install Linux Qt runtime packages (or rerun `./install.sh --with-system-deps`).
+- The app is tested as a Linux desktop GUI app; running over SSH/headless without display forwarding will fail.
 
 ## License
 
