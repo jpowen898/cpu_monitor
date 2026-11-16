@@ -10,7 +10,10 @@ A real-time CPU monitoring desktop application built with PyQt6 and pyqtgraph. I
 
 - **Stacked area chart** — each logical core is a distinct color band showing its effective GHz contribution over time.
 - **Total frequency line** — white dashed line overlaying the chart shows aggregate clock speed.
-- **Per-core legend** — live utilization percentage and current frequency for every core, reflowed into columns to fit the window width.
+- **Per-core legend** — collapsible list of live utilization and frequency for every core, reflowed into columns to fit the window width.
+- **Selectable time window** — 30 s to 10 min, with a time axis in seconds and a pause toggle (Space). Charts scroll smoothly between samples at about one pixel per frame.
+- **CPU performance settings** — the toolbar shows the platform power profile, cpufreq governor, energy-performance preference and turbo state.
+- **Temperature, fan and memory panels** — fixed-range temperature/fan chart and RAM + swap usage.
 - **System totals** — overall CPU utilization, effective utilization, and aggregate frequency vs. maximum.
 - **Dark theme** — comfortable for extended monitoring sessions.
 - **Extensible panel architecture** — subclass `BasePanel` to add new monitoring panels (temperature, fan speed, etc.).
@@ -70,12 +73,21 @@ python cpu_monitor.py
 python cpu_monitor.py
 ```
 
-The window opens at 1100×700 and updates every 500 ms by default. Tunable constants live in [helpers.py](helpers.py):
+The window opens at 1100×800 and updates every 500 ms by default. Tunable constants live in [helpers.py](helpers.py):
 
-| Constant   | Default | Description                        |
-| ---------- | ------- | ---------------------------------- |
-| `HISTORY`  | 100     | Number of samples visible on chart |
-| `INTERVAL` | 500     | Milliseconds between updates       |
+| Constant             | Default                 | Description                                   |
+| -------------------- | ----------------------- | --------------------------------------------- |
+| `INTERVAL`           | 500                     | Milliseconds between updates                  |
+| `WINDOW_CHOICES_S`   | 30, 60, 120, 300, 600   | Chart window lengths offered in the toolbar   |
+| `DEFAULT_WINDOW_S`   | 60                      | Window length used on first launch            |
+| `FREQ_LEARN_SAMPLES` | 100                     | Samples in the p95 window for max-freq learning |
+| `TEMP_RANGE_C`       | 0–100                   | Fixed temperature axis range                  |
+| `FAN_RANGE_RPM`      | 0–4000                  | Fixed fan axis range (grows if exceeded)      |
+
+The selected window length, window size and per-core key state (collapsed by
+default) are remembered
+between launches. Press **Space** (or the toolbar button) to pause redrawing;
+sampling continues in the background so no data is lost.
 
 ### Teaching the Y-axis scaling
 
@@ -86,8 +98,8 @@ The effective throughput chart scales its Y-axis to the highest aggregate CPU fr
 sudo apt install stress      # Debian/Ubuntu
 sudo dnf install stress      # Fedora/RHEL
 
-# Run with the app open — 30 seconds is enough to fill the sample window
-stress -c $(nproc) -t 30
+# Run with the app open — 60 seconds is enough to fill the sample window
+stress -c $(nproc) -t 60
 ```
 
 After the stress run completes the learned maximum is saved to `~/.local/share/cpu_monitor/learned_max_freq.json` and will be used on every future launch.

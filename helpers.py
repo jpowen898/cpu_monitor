@@ -1,3 +1,8 @@
+"""System sampling helpers and app-wide constants for CPU Monitor.
+
+Panels in panels.py call these each tick to read frequency, temperature, fan
+and RAM data from psutil and sysfs.
+"""
 import psutil
 import os
 import glob
@@ -7,8 +12,15 @@ from pathlib import Path
 # =========================
 # Config
 # =========================
-HISTORY = 100       # number of samples shown
-INTERVAL = 500      # milliseconds between updates
+INTERVAL = 500                  # milliseconds between updates
+MAX_WINDOW_S = 600              # longest selectable chart window
+MAX_SAMPLES = MAX_WINDOW_S * 1000 // INTERVAL
+WINDOW_CHOICES_S = (30, 60, 120, 300, 600)
+DEFAULT_WINDOW_S = 60
+# Samples in the rolling p95 window used to learn the max total frequency.
+FREQ_LEARN_SAMPLES = 100
+TEMP_RANGE_C = (0.0, 100.0)
+FAN_RANGE_RPM = (0.0, 4000.0)
 N_CORES = psutil.cpu_count(logical=True)
 
 
@@ -140,7 +152,7 @@ def get_fan_rpm():
             if e.current is None:
                 continue
             rpm = float(e.current)
-            if rpm <= 0:
+            if rpm < 0:
                 continue
             if "acpi" in source_l:
                 fallback.append(rpm)
@@ -163,7 +175,7 @@ def get_fan_rpm():
         except Exception:
             continue
 
-        if rpm <= 0:
+        if rpm < 0:
             continue
         if "acpi" in hwmon_name:
             fallback.append(rpm)
@@ -212,3 +224,32 @@ def save_learned_max_freq(value):
         tmp.replace(_LEARNED_MAX_FILE)
     except Exception:
         pass
+
+
+def _read_sysfs(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except Exception:
+        return None
+
+
+def get_power_settings():
+    """Return the active CPU performance settings as (label, value) pairs,
+    skipping any the kernel doesn't expose."""
+    cpufreq = "/sys/devices/system/cpu/cpu0/cpufreq"
+    no_turbo = _read_sysfs("/sys/devices/system/cpu/intel_pstate/no_turbo")
+    boost = _read_sysfs("/sys/devices/system/cpu/cpufreq/boost")
+    if no_turbo is not None:
+        turbo = "off" if no_turbo == "1" else "on"
+    elif boost is not None:
+        turbo = "on" if boost == "1" else "off"
+    else:
+        turbo = None
+    settings = [
+        ("Profile", _read_sysfs("/sys/firmware/acpi/platform_profile")),
+        ("Governor", _read_sysfs(f"{cpufreq}/scaling_governor")),
+        ("EPP", _read_sysfs(f"{cpufreq}/energy_performance_preference")),
+        ("Turbo", turbo),
+    ]
+    return [(k, v) for k, v in settings if v is not None]
