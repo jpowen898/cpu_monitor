@@ -6,8 +6,6 @@ record and replot, and scroll() every frame to shift the plotted items left so
 the chart flows smoothly between samples. The view range itself stays fixed,
 which lets the axes and grid be cached instead of repainted every frame.
 """
-import time
-
 import numpy as np
 import pyqtgraph as pg
 import psutil
@@ -24,6 +22,7 @@ from helpers import (
     MAX_SAMPLES,
     N_CORES,
     TEMP_RANGE_C,
+    clock,
     get_cpu_limits,
     get_cpu_temperature_c,
     get_fan_rpm,
@@ -36,12 +35,6 @@ INTERVAL_S = INTERVAL / 1000.0
 AXIS_WIDTH = 60
 # Fraction of headroom above a fixed y range so its top tick label is drawn.
 Y_HEADROOM = 1.05
-_T0 = time.monotonic()
-
-
-def clock():
-    """Seconds since startup; the x coordinate used by every plot."""
-    return time.monotonic() - _T0
 PLOT_BG = "#1e1e1e"
 
 
@@ -123,6 +116,8 @@ class BasePanel(QWidget):
     sample() to record a reading and redraw() to push it to the screen.
     """
 
+    LAG_S = INTERVAL_S
+
     def __init__(self, title="", parent=None):
         super().__init__(parent)
         self._layout = QVBoxLayout(self)
@@ -195,7 +190,7 @@ class BasePanel(QWidget):
         """Shift plotted items so x=0 is the current time. The right edge
         trails the clock by one interval so each new point slides in from the
         edge instead of popping into view."""
-        offset = INTERVAL_S - clock()
+        offset = self.LAG_S - clock()
         for item in self.scroll_items:
             item.setPos(offset, 0)
 

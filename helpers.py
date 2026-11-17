@@ -7,12 +7,14 @@ import psutil
 import os
 import glob
 import json
+import time
 from pathlib import Path
 
 # =========================
 # Config
 # =========================
 INTERVAL = 500                  # milliseconds between updates
+PROCESS_INTERVAL = 2000         # milliseconds between process snapshots
 MAX_WINDOW_S = 600              # longest selectable chart window
 MAX_SAMPLES = MAX_WINDOW_S * 1000 // INTERVAL
 WINDOW_CHOICES_S = (30, 60, 120, 300, 600)
@@ -22,6 +24,14 @@ FREQ_LEARN_SAMPLES = 100
 TEMP_RANGE_C = (0.0, 100.0)
 FAN_RANGE_RPM = (0.0, 4000.0)
 N_CORES = psutil.cpu_count(logical=True)
+
+
+_T0 = time.monotonic()
+
+
+def clock():
+    """Seconds since startup; the x coordinate used by every plot."""
+    return time.monotonic() - _T0
 
 
 # =========================

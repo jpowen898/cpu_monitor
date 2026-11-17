@@ -1,19 +1,24 @@
-"""CPU Monitor entry point: builds the main window, toolbar and panels.
+"""CPU Monitor entry point: builds the main window, toolbar and tabs.
 
-One QTimer samples every panel each INTERVAL and a faster frame timer scrolls
-the plots between samples. While paused, sampling continues but plots freeze.
+The Resources tab holds the system panels and the Processes tab the process
+list and per-process charts. One QTimer samples the system panels each
+INTERVAL, another requests process snapshots each PROCESS_INTERVAL, and a
+frame timer scrolls visible plots between samples. While paused, sampling
+continues but plots freeze.
 """
 import sys
 from pathlib import Path
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QVBoxLayout,
                               QHBoxLayout, QWidget, QLabel, QComboBox,
-                              QPushButton)
+                              QPushButton, QTabWidget)
 from PyQt6.QtCore import Qt, QTimer, QSettings
 from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
 
-from helpers import (DEFAULT_WINDOW_S, INTERVAL, WINDOW_CHOICES_S,
-                     get_power_settings)
+from helpers import (DEFAULT_WINDOW_S, INTERVAL, PROCESS_INTERVAL,
+                     WINDOW_CHOICES_S, get_power_settings)
 from panels import CpuThroughputPanel, CpuTemperaturePanel, RamUtilizationPanel
+from process_view import ProcessTab
+from processes import ProcessSampler, ProcessTracker
 
 APP_NAME = "CPU Monitor"
 APP_ID = "cpu-monitor"
@@ -48,6 +53,64 @@ QToolButton {
 QToolButton:hover {
     color: #ffffff;
 }
+QTabWidget::pane {
+    border: none;
+    border-top: 1px solid #3a3a66;
+}
+QTabBar::tab {
+    background-color: #1a1a2e;
+    color: #a0a0c0;
+    padding: 6px 18px;
+    border: none;
+    border-bottom: 2px solid transparent;
+}
+QTabBar::tab:selected {
+    color: #ffffff;
+    border-bottom-color: #4db5ff;
+}
+QTreeWidget, QTableWidget {
+    background-color: #1e1e1e;
+    alternate-background-color: #24243a;
+    border: 1px solid #3a3a66;
+    selection-background-color: #2f5f8f;
+}
+QHeaderView::section {
+    background-color: #26264a;
+    color: #e0e0e0;
+    border: none;
+    border-right: 1px solid #3a3a66;
+    padding: 4px 6px;
+}
+QLineEdit {
+    background-color: #1e1e1e;
+    border: 1px solid #3a3a66;
+    border-radius: 4px;
+    padding: 3px 6px;
+}
+QMenu {
+    background-color: #26264a;
+    border: 1px solid #3a3a66;
+}
+QMenu::item:selected {
+    background-color: #3a3a66;
+}
+QPushButton:disabled {
+    color: #606080;
+}
+QSplitter::handle {
+    background-color: #2a2a4a;
+}
+QCheckBox::indicator, QTreeView::indicator {
+    width: 12px;
+    height: 12px;
+    border: 1px solid #8080a0;
+    border-radius: 3px;
+    background-color: #1e1e1e;
+}
+QCheckBox::indicator:checked, QTreeView::indicator:checked {
+    background-color: #4db5ff;
+    border-color: #4db5ff;
+}
 """
 
 
@@ -77,15 +140,30 @@ class MainWindow(QMainWindow):
         outer.setSpacing(6)
         outer.addLayout(self._build_toolbar())
 
-        self.panel_layout = QVBoxLayout()
-        self.panel_layout.setContentsMargins(0, 0, 0, 0)
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        outer.addWidget(self.tabs, stretch=1)
+
+        resources = QWidget()
+        self.panel_layout = QVBoxLayout(resources)
+        self.panel_layout.setContentsMargins(0, 4, 0, 0)
         self.panel_layout.setSpacing(8)
-        outer.addLayout(self.panel_layout, stretch=1)
+        self.tabs.addTab(resources, "Resources")
 
         self.panels = []
         self.add_panel(CpuThroughputPanel(), stretch=2)
         self.add_panel(CpuTemperaturePanel())
         self.add_panel(RamUtilizationPanel())
+
+        self.tracker = ProcessTracker(self)
+        self.process_tab = ProcessTab(self.tracker)
+        self.tabs.addTab(self.process_tab, "Processes")
+        self.panels += self.process_tab.panels
+        self.tracker.updated.connect(self._redraw_tracked)
+        self.sampler = ProcessSampler(self)
+        self.sampler.sampled.connect(self._on_processes)
+        self.tabs.setCurrentIndex(self.settings.value("tab", 0, type=int))
+        self.tabs.currentChanged.connect(self._on_tab_changed)
 
         self._on_window_changed(self.window_combo.currentIndex())
 
@@ -98,6 +176,11 @@ class MainWindow(QMainWindow):
 
         self.timer.start(INTERVAL)
         self._tick()
+
+        self.process_timer = QTimer()
+        self.process_timer.timeout.connect(self._request_processes)
+        self.process_timer.start(PROCESS_INTERVAL)
+        self._request_processes()
 
     def _build_toolbar(self):
         bar = QHBoxLayout()
@@ -142,6 +225,31 @@ class MainWindow(QMainWindow):
         for panel in self.panels:
             panel.set_window(seconds)
 
+    def _on_tab_changed(self, index):
+        self.settings.setValue("tab", index)
+        if self.tabs.currentWidget() is self.process_tab:
+            self._request_processes()
+        self._redraw()
+        self._scroll()
+
+    def _request_processes(self):
+        """Snapshot every process while the list is shown; otherwise only
+        when processes are plotted, with fewer attributes."""
+        full = self.tabs.currentWidget() is self.process_tab
+        if full or self.tracker.tracks:
+            self.sampler.request(full)
+
+    def _on_processes(self, snap):
+        self.tracker.update(snap)
+        if snap.full:
+            self.process_tab.process_list.update_snapshot(snap)
+
+    def _redraw_tracked(self):
+        if not self.pause_button.isChecked():
+            for panel in self.process_tab.panels:
+                if panel.isVisible():
+                    panel.redraw()
+
     def _on_pause_toggled(self, paused):
         self.pause_button.setText("Resume  (Space)" if paused else "Pause  (Space)")
         self.setWindowTitle(f"{APP_NAME} — paused" if paused else APP_NAME)
@@ -177,11 +285,14 @@ class MainWindow(QMainWindow):
     def _scroll(self):
         if not self.pause_button.isChecked():
             for panel in self.panels:
-                panel.scroll()
+                if panel.isVisible():
+                    panel.scroll()
 
     def _redraw(self):
         for panel in self.panels:
-            panel.redraw()
+            if panel.isVisible() and panel not in self.process_tab.panels:
+                panel.redraw()
+        self._redraw_tracked()
 
     def closeEvent(self, event):
         self.settings.setValue("geometry", self.saveGeometry())

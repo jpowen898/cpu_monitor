@@ -12,6 +12,8 @@ A real-time CPU monitoring desktop application built with PyQt6 and pyqtgraph. I
 - **Total frequency line** — white dashed line overlaying the chart shows aggregate clock speed.
 - **Per-core legend** — collapsible list of live utilization and frequency for every core, reflowed into columns to fit the window width.
 - **Selectable time window** — 30 s to 10 min, with a time axis in seconds and a pause toggle (Space). Charts scroll smoothly between samples at about one pixel per frame.
+- **Process list** — a Processes tab modelled on GNOME System Monitor: sortable columns (extra ones toggled from the header's right-click menu), All / My / Active filters, a parent/child tree ("Show dependencies") and search. Right-click a process (or use its shortcut) to see Properties (Alt+Enter), Memory Maps (Ctrl+M) or Open Files (Ctrl+O), change its priority, or Stop (Ctrl+S), Continue (Ctrl+C), End (Ctrl+E / Delete) or Kill (Ctrl+K) it. If permission is denied, it offers to retry through `pkexec`.
+- **Per-process charts** — Plot Usage (Ctrl+P) charts CPU and memory for the selected processes below the list. Each plotted process has an "include children" checkbox. Both series are recorded, so toggling it also changes the history already on the chart.
 - **CPU performance settings** — the toolbar shows the platform power profile, cpufreq governor, energy-performance preference and turbo state.
 - **Temperature, fan and memory panels** — fixed-range temperature/fan chart and RAM + swap usage.
 - **System totals** — overall CPU utilization, effective utilization, and aggregate frequency vs. maximum.
@@ -78,6 +80,7 @@ The window opens at 1100×800 and updates every 500 ms by default. Tunable const
 | Constant             | Default                 | Description                                   |
 | -------------------- | ----------------------- | --------------------------------------------- |
 | `INTERVAL`           | 500                     | Milliseconds between updates                  |
+| `PROCESS_INTERVAL`   | 2000                    | Milliseconds between process snapshots        |
 | `WINDOW_CHOICES_S`   | 30, 60, 120, 300, 600   | Chart window lengths offered in the toolbar   |
 | `DEFAULT_WINDOW_S`   | 60                      | Window length used on first launch            |
 | `FREQ_LEARN_SAMPLES` | 100                     | Samples in the p95 window for max-freq learning |
@@ -109,7 +112,9 @@ After the stress run completes the learned maximum is saved to `~/.local/share/c
 ```
 cpu_monitor.py   — Application entry point and main window
 helpers.py    — Configuration constants and system data collection
-panels.py     — BasePanel class and CpuThroughputPanel implementation
+panels.py     — BasePanel and the Resources tab panels
+processes.py  — Background process snapshots and per-process usage tracking
+process_view.py — Processes tab: process list, actions, dialogs and charts
 ```
 
 ## Linux Compatibility Notes
